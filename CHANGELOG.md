@@ -4,6 +4,10 @@ This file contains the version-by-version release history for Print Farm Control
 
 Historical entries describe the behaviour of the controller at the time of that release and may be superseded by later versions. For current installation, configuration and supported-hardware guidance, see [README.md](README.md).
 
+## v0.68.4
+
+- Keep long bed-clearance messages within Dashboard printer cards so the clearance button, temperature and remaining-time metrics, and Open printer button stay inside the card border.
+
 ## v0.68.3
 
 - Support custom controller Deployment names through `PFC_KUBERNETES_DEPLOYMENT` on the Kubernetes updater. Report missing Deployment and permission errors in upgrade status and include HTTP status and resource paths in updater logs.
