@@ -477,6 +477,75 @@ async function dashboardProductionQueueSmoke(browser, url) {
   console.log('Chromium: production queue tiles, group scope and filtered links PASS');
 }
 
+async function dashboardBedClearanceLayoutSmoke(browser,url) {
+  for (const fallback of [false,true]) {
+    const context=await browser.newContext({viewport:{width:2000,height:1000}});
+    const fileName='Screen Mounts x4 FF ASA '+ 'long-filename-'.repeat(12) + '.gcode';
+    const queue={jobs:[],bedClearance:[{printerId:'clearance-p1',fileName,jobStatus:'completed'}]};
+    const printers=Array.from({length:5},(_,index)=>({
+      id:`clearance-p${index+1}`,name:`A5M-Pro${index+1}`,host:'127.0.0.1',
+      model:'Adventurer 5M Pro',adapterType:'flashforge-ad5m',online:index!==0,
+      status:{status:'idle',fileName:index===0 ? fileName : '',progress:index===0 ? 100 : 0,
+        nozzle:{actual:49,target:0},bed:{actual:49,target:0}}
+    }));
+    let confirmations=0;
+    try {
+      await context.route('**/api/fleet',route=>route.fulfill({json:{printers,queue}}));
+      await context.route('**/api/queue',route=>route.fulfill({json:queue}));
+      await context.route('**/api/events',route=>route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'}));
+      await context.route('**/api/queue/bed-clearance/clearance-p1',route=>{
+        assert.equal(route.request().method(),'POST');
+        confirmations++;
+        queue.bedClearance=[];
+        return route.fulfill({json:{queue}});
+      });
+      if(fallback)await context.route('**/dashboard-preact.js',route=>route.abort());
+      const page=await context.newPage();
+      await page.goto(url+'/');
+      if(!fallback)await preactReady(page);
+      const card=page.locator('[data-printer-card="clearance-p1"]');
+      await card.locator('.bed-clearance-strip').waitFor({state:'visible'});
+      await card.locator('[data-bed-clearance-summary]').getByText(fileName+' finished · queue paused',{exact:true}).waitFor();
+      const measure=()=>card.evaluate(node=>{
+        const box=node.getBoundingClientRect();
+        return {left:box.left,width:box.width,right:box.right,children:[...node.querySelectorAll(
+          '.card-head,.printer-image-slot,.bed-clearance-strip,.card-body,.card-footer,.metric,.progress,[data-open],[data-bed-cleared-card]'
+        )].filter(child=>child.getClientRects().length).map(child=>{
+          const bounds=child.getBoundingClientRect();
+          return {element:child.className || child.tagName,left:bounds.left,right:bounds.right};
+        })};
+      });
+      const assertContained=async label=>{
+        const bounds=await measure();
+        for(const child of bounds.children) {
+          assert.ok(child.left>=bounds.left-1 && child.right<=bounds.right+1,
+            `${label}: ${JSON.stringify({card:bounds,child})}`);
+        }
+        return bounds;
+      };
+      for(const theme of ['dark','light']) {
+        await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
+        for(const width of [2000,1800,1365,760,390,320]) {
+          await page.setViewportSize({width,height:1000});
+          await assertContained(`bed clearance ${fallback ? 'fallback' : 'Preact'} ${theme} ${width}px`);
+        }
+      }
+      await page.setViewportSize({width:2000,height:1000});
+      const before=await assertContained('before clearing bed');
+      page.once('dialog',dialog=>dialog.accept());
+      await card.locator('[data-bed-cleared-card]').click();
+      await card.locator('.bed-clearance-strip').waitFor({state:'hidden'});
+      const after=await assertContained('after clearing bed');
+      assert.equal(confirmations,1);
+      assert.ok(Math.abs(before.width-after.width)<1,'clearing a bed must not change card width');
+      assert.ok(Math.abs(before.left-after.left)<1,'clearing a bed must not move the card horizontally');
+    } finally {
+      await context.close();
+    }
+  }
+  console.log('Chromium: long bed-clearance banners stay within cards in both renderers PASS');
+}
+
 async function dashboardPhase3Smoke(browser,url) {
   console.log('Chromium: Phase 3 dashboard hierarchy, filters, card/table and mobile layout');
   const context=await browser.newContext({viewport:{width:1365,height:900}});
@@ -6555,6 +6624,7 @@ async function main() {
     await a1ArtworkSmoke(browser,url);
     await designSystemSmoke(browser,url);
     await dashboardProductionQueueSmoke(browser,url);
+    await dashboardBedClearanceLayoutSmoke(browser,url);
     await dashboardPhase3Smoke(browser,url);
     await dashboardCompactTableSmoke(browser,url);
     await workspaceShellSmoke(browser,url);
