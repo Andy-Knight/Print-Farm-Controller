@@ -4870,7 +4870,10 @@ async function queueCompatibilitySmoke(browser,url) {
           assert.ok(bounds.height<=bounds.max+1 && bounds.scroll>bounds.height,'expanded printer list scrolls within its height limit');
           assert.ok((await card.boundingBox()).height<=closedHeight+bounds.max+16,'expansion has bounded height');
           await list.focus();await page.keyboard.press('End');
-          await list.evaluate(node=>{node.scrollTop=100;});
+          // End can animate scrolling on Linux Chromium. Cancel that animation
+          // before establishing the reading position used by the live update.
+          await list.evaluate(node=>node.scrollTo({top:100,behavior:'instant'}));
+          assert.equal(await list.evaluate(node=>node.scrollTop),100,'reading position is established before refresh');
           await update(payload);
           assert.equal(await details.evaluate(node=>node.open),true,'live updates preserve expansion');
           assert.equal(await list.evaluate(node=>node.scrollTop),100,'live updates preserve scroll');
