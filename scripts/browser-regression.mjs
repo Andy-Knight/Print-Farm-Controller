@@ -4880,7 +4880,10 @@ async function queueCompatibilitySmoke(browser,url) {
           assert.equal(await list.evaluate(node=>node.scrollTop),100,'reading position is established before refresh');
           await update(payload);
           assert.equal(await details.evaluate(node=>node.open),true,'live updates preserve expansion');
-          assert.equal(await list.evaluate(node=>node.scrollTop),100,'live updates preserve scroll');
+          // Browser scroll anchoring can round fractional layout by one pixel.
+          const readingPosition=await list.evaluate(node=>node.scrollTop);
+          assert.ok(Math.abs(readingPosition-100)<=1,
+            `${fallback?'fallback':'Preact'} ${theme} ${width}px: live updates preserve scroll (actual ${readingPosition})`);
           assert.equal(await list.evaluate(node=>node===document.activeElement),true,'live updates preserve keyboard focus');
           await summary.focus();await page.keyboard.press('Enter');
           assert.equal(await details.evaluate(node=>node.open),false);
