@@ -4870,8 +4870,12 @@ async function queueCompatibilitySmoke(browser,url) {
           assert.ok(bounds.height<=bounds.max+1 && bounds.scroll>bounds.height,'expanded printer list scrolls within its height limit');
           assert.ok((await card.boundingBox()).height<=closedHeight+bounds.max+16,'expansion has bounded height');
           await list.focus();await page.keyboard.press('End');
-          // End can animate scrolling on Linux Chromium. Cancel that animation
-          // before establishing the reading position used by the live update.
+          // End animates on Linux Chromium. Let it finish before establishing
+          // the reading position used by the live update.
+          await page.waitForFunction(()=>{
+            const node=document.querySelector('[data-queue-job="compact-job"] .queue-compatibility-list');
+            return node && Math.abs(node.scrollTop+node.clientHeight-node.scrollHeight)<=1;
+          });
           await list.evaluate(node=>node.scrollTo({top:100,behavior:'instant'}));
           assert.equal(await list.evaluate(node=>node.scrollTop),100,'reading position is established before refresh');
           await update(payload);
@@ -6696,6 +6700,7 @@ async function main() {
     const context=await browser.newContext({viewport:{width:1365,height:900}});
     page=await context.newPage();
     page.on('pageerror',(e)=>errors.push(e.message));
+    await queueCompatibilitySmoke(browser,url);
     await printerMapSmoke(browser,url);
     await a1ArtworkSmoke(browser,url);
     await designSystemSmoke(browser,url);
@@ -6715,7 +6720,6 @@ async function main() {
     await libraryAvailabilityBadgeSmoke(page,url);
     await routeSmoke(page,url);
     await queueClickSmoke(browser,url);
-    await queueCompatibilitySmoke(browser,url);
     await groupEditorSmoke(browser,url);
     if(!externalUrl) await bambuA1Smoke(browser,url);
     if(!externalUrl) await simulatorSseSmoke(browser,url);
