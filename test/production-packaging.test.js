@@ -17,6 +17,16 @@ const signingScript = fs.readFileSync(new URL('../scripts/sign-windows.mjs', imp
 const releaseScript = fs.readFileSync(new URL('../scripts/build-windows-release.mjs', import.meta.url), 'utf8');
 const dockerfile = fs.readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
 
+test('container JavaScript builds run natively while runtime and decoder retain target architecture', () => {
+  assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM node:24\.22\.3-bookworm-slim AS builder$/m);
+  assert.match(dockerfile, /^FROM node:24\.22\.3-bookworm-slim$/m);
+  assert.match(dockerfile, /^FROM --platform=\$BUILDPLATFORM debian:bookworm-slim AS decoder$/m);
+  assert.match(dockerfile, /ARG TARGETARCH/);
+  assert.match(dockerfile, /target=linux-arm64/);
+  assert.match(dockerfile, /COPY --from=decoder \/opt\/pfc-ffmpeg \.\/ffmpeg/);
+  assert.doesNotMatch(dockerfile, /COPY --from=builder[^\n]*node_modules/);
+});
+
 test('production packaging scripts use Node 24, esbuild and Node SEA', () => {
   assert.equal(pkg.engines.node, '>=24.22.3');
   assert.equal(pkg.devDependencies.esbuild, '0.28.2');

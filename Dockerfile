@@ -14,7 +14,9 @@ COPY third-party/ffmpeg/source.tar.xz /build-input/source.tar.xz
 RUN if [ "$TARGETARCH" = arm64 ] && [ "$(uname -m)" != aarch64 ]; then target=linux-arm64; else target=linux; fi \
     && sh /build-input/ffmpeg-build.sh "$target" /opt/pfc-ffmpeg
 
-FROM node:24.22.3-bookworm-slim AS builder
+# Build architecture-independent JavaScript with native Node/esbuild, rather
+# than running npm under QEMU for each target architecture.
+FROM --platform=$BUILDPLATFORM node:24.22.3-bookworm-slim AS builder
 
 WORKDIR /app
 

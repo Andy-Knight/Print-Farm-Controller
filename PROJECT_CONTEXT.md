@@ -11,12 +11,14 @@ Repository policy: `AGENTS.md` defines agent startup behavior; `docs/DOCUMENTATI
 - Repository: `Andy-Knight/Print-Farm-Controller`
 - Project path: repository root (`/`)
 - Primary branch: `main` (current production baseline)
-- Current controller source version: **0.68.4**.
+- Current controller source version: **0.68.5**.
 - Runtime: **Node.js 24.22.3+** (Node 24 release line), ES modules; build-time **npm 12.2.0** and committed lockfile; no npm runtime dependency for deployed controller. Follow `docs/dependency-security.md` for updates.
 - GitHub is the authoritative code baseline.
 - `CHANGELOG.md` owns all per-version release history. `README.md` describes the current product; this file contains active project context, not a release diary. See `docs/DOCUMENTATION_POLICY.md`.
 
 ## Current work
+
+- **Release build validation.** Validate the native JavaScript builder on AMD64/ARM64 and complete the release PR for the current source version. The previous production image build was cancelled while installing npm dependencies in the emulated ARM64 builder. A Windows release draft must use the new version and exact validated source commit.
 
 - **Kubernetes upgrade acceptance.** Verify an administrator-initiated upgrade and failed-rollout recovery on a disposable Kubernetes/K3s cluster. The Software updates page explains disabled upgrade setup and failed status reads. See [Kubernetes upgrades](docs/KUBERNETES_UPGRADES.md).
 

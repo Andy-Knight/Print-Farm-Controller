@@ -4,6 +4,12 @@ This file contains the version-by-version release history for Print Farm Control
 
 Historical entries describe the behaviour of the controller at the time of that release and may be superseded by later versions. For current installation, configuration and supported-hardware guidance, see [README.md](README.md).
 
+## v0.68.5
+
+- Keep print queue cards compact by omitting incompatible printers and showing Eligible, Waiting and Needs review counts in a collapsed Printer details disclosure. Expanded names and reasons scroll within a bounded height, and live updates preserve the reading position in both renderers.
+- Allow queue action buttons to wrap on narrow screens.
+- Build container JavaScript bundles using the build host's native Node.js and esbuild instead of installing npm dependencies under ARM64 emulation. Runtime images and bundled camera decoders remain architecture-specific.
+
 ## v0.68.4
 
 - Keep long bed-clearance messages within Dashboard printer cards so the clearance button, temperature and remaining-time metrics, and Open printer button stay inside the card border.
