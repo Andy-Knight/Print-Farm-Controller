@@ -20,7 +20,7 @@ Repository policy: `AGENTS.md` defines agent startup behavior; `docs/DOCUMENTATI
 
 - **Kubernetes upgrade acceptance.** Verify an administrator-initiated upgrade and failed-rollout recovery on a disposable Kubernetes/K3s cluster. The Software updates page explains disabled upgrade setup and failed status reads. See [Kubernetes upgrades](docs/KUBERNETES_UPGRADES.md).
 
-- **Physical printer acceptance.** Validate Creator 5/Pro and the experimental Bambu adapters against real hardware. For X1C, verify RTSPS live view and decoder cleanup on Windows and Kubernetes AMD64/ARM64. For A1, verify AMS Lite and external-spool workflows. See [X1C acceptance](docs/X1C_CAMERA.md#validation) and [A1 acceptance](docs/BAMBU_A1.md#simulator-and-acceptance).
+- **Physical printer acceptance.** Validate Creator 5/Pro and the experimental Bambu adapters against real hardware. For X1C, verify RTSPS live view and decoder cleanup on Windows and Kubernetes AMD64/ARM64. Local full Chromium validation can time out waiting for the simulated X1C camera image; compact queue browser checks pass independently in both renderers. For A1, verify AMS Lite and external-spool workflows. See [X1C acceptance](docs/X1C_CAMERA.md#validation) and [A1 acceptance](docs/BAMBU_A1.md#simulator-and-acceptance).
 - **External HTTPS certificate acceptance.** Verify external PEM import and replacement over a trusted HTTPS connection on deployed Windows and Kubernetes installations. See [HTTPS release validation](docs/HTTPS_CONFIGURATION.md#release-validation).
 - **Windows deployment acceptance.** Validate installer ownership and upgrades using a separate selected account under UAC. Verify the signed Windows path for a signed distribution. See [Windows storage security](docs/WINDOWS_DATA_SECURITY.md) and [Windows releases](docs/WINDOWS_RELEASES.md).
 
@@ -87,6 +87,7 @@ Manufacturer-specific discovery, capabilities, limits, status normalization, fil
 - Queue jobs support two assignment modes: **fixed printer** and **Next available compatible printer**.
 - Automatic scheduling is file-centric: the controller references a durable Print Library entry, evaluates compatibility/readiness, reserves one printer, uploads/verifies if required, performs a fresh live preflight, then starts.
 - Compatibility and readiness are distinct. A printer may be compatible but temporarily blocked by offline/busy/bed-clearance/reservation state.
+- Queue cards omit incompatible printers and show counts for Eligible, Waiting and Needs review in a collapsed Printer details disclosure. Expanded names/reasons scroll within a bounded height; live updates preserve expansion and reading position in both renderers.
 - Automatic compatibility returns explicit per-printer reasons and distinguishes **Eligible**, **Waiting**, **Needs review**, and **Not compatible**.
 - Required nozzle size must not be guessed. If a printer cannot report an explicitly required nozzle, unattended scheduling requires review rather than assuming a match.
 - U1 logical-to-physical tool mapping is derived from live material/colour/nozzle state and uses constrained matching to avoid greedy mapping errors.

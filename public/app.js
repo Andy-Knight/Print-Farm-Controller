@@ -3344,23 +3344,12 @@ function queueStatusLabel(status) {
 }
 
 function queueCompatibilityMarkup(job) {
-  if (job.assignmentMode !== 'automatic' || !job.compatibility || job.status !== 'queued') return '';
-  const groups = [
-    ['ready', 'Eligible'],
-    ['blocked', 'Waiting'],
-    ['needsReview', 'Needs review'],
-    ['incompatible', 'Not compatible']
-  ];
-  const rows = [];
-  for (const [key, label] of groups) {
-    const items = Array.isArray(job.compatibility[key]) ? job.compatibility[key] : [];
-    if (!items.length) continue;
-    rows.push(`<div><b>${escapeHtml(label)}:</b> ${items.map((item) => {
-      const reasons = Array.isArray(item.reasons) && item.reasons.length ? ` — ${item.reasons.map((reason) => reason.text).join(' · ')}` : '';
-      return `${escapeHtml(item.printerName || item.printerId)}${escapeHtml(reasons)}`;
-    }).join('<br>')}</div>`);
-  }
-  return rows.length ? `<div class="queue-compatibility">${rows.join('')}</div>` : '';
+  const rows = queueCompatibilityView(job);
+  if (!rows.length) return '';
+  const summary = rows.map((row) => `${row.label}: ${row.items.length}`).join(' · ');
+  return `<details class="queue-compatibility"><summary>${escapeHtml(summary)} <span class="queue-compatibility-hint">— Printer details</span></summary><div class="queue-compatibility-list" tabindex="0" role="region" aria-label="Printer compatibility details">${rows.map((row) =>
+    `<div><b>${escapeHtml(row.label)}:</b>${row.items.map((entry) => `<div>${escapeHtml(entry.text)}</div>`).join('')}</div>`
+  ).join('')}</div></details>`;
 }
 
 function queuePriorityLabel(value) {
@@ -3502,8 +3491,7 @@ function queueCompatibilityView(job) {
   const groups = [
     ['ready', 'Eligible'],
     ['blocked', 'Waiting'],
-    ['needsReview', 'Needs review'],
-    ['incompatible', 'Not compatible']
+    ['needsReview', 'Needs review']
   ];
   return groups.flatMap(([key, label]) => {
     const items = Array.isArray(job.compatibility[key]) ? job.compatibility[key] : [];
@@ -3745,7 +3733,24 @@ function renderPrintQueue() {
     if (queuePointerInteractionActive) {
       queueRenderPending = true;
     } else {
+      const compatibilityState = new Map([...queueActiveList.querySelectorAll('[data-queue-job]')].map((job) => {
+        const details = job.querySelector('.queue-compatibility');
+        return [job.dataset.queueJob, {
+          open:details?.open,
+          scrollTop:details?.querySelector('.queue-compatibility-list')?.scrollTop || 0,
+          focus:details?.contains(document.activeElement)
+            ? (document.activeElement.tagName === 'SUMMARY' ? 'summary' : '.queue-compatibility-list') : null
+        }];
+      }));
       queueActiveList.innerHTML = nextActiveMarkup;
+      for (const job of queueActiveList.querySelectorAll('[data-queue-job]')) {
+        const saved = compatibilityState.get(job.dataset.queueJob);
+        const details = job.querySelector('.queue-compatibility');
+        if (!saved || !details) continue;
+        details.open = Boolean(saved.open);
+        details.querySelector('.queue-compatibility-list').scrollTop = saved.scrollTop;
+        if (saved.focus) details.querySelector(saved.focus)?.focus({ preventScroll:true });
+      }
       queueRenderPending = false;
     }
   }
