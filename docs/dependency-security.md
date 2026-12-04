@@ -8,6 +8,7 @@
 - npm 12 blocks unapproved dependency installation scripts; `esbuild@0.28.2` is the explicitly approved script in `package.json`. Review any change to `allowScripts`.
 - By default, the project `.npmrc` requires dependencies to be at least **7 days** old and disallows Git/remote URL sources.
 - The production container runs the built Node.js application; npm is used only for building, not for starting the server.
+- The Docker JavaScript builder uses `BUILDPLATFORM` so npm and esbuild run natively and emit architecture-independent bundles. Only those bundles and browser assets are copied from the builder; its development dependencies are not deployed. Runtime Node.js follows the target platform, and the decoder stage cross-compiles for `TARGETARCH` where required.
 
 ## Windows developer setup
 
