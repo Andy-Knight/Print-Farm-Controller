@@ -63,6 +63,8 @@ function makeHarness({ preact = false, confirmed = true, request = null, transfo
     writes:0,
     button:null,
     markup:'',
+    // This clearance-only fixture contains no job compatibility disclosures.
+    querySelectorAll() { return []; },
     set innerHTML(value) {
       if (this.button) this.button.connected = false;
       this.markup = value;

@@ -4817,6 +4817,79 @@ async function groupEditorSmoke(browser,url) {
   } finally {await context.close();}
 }
 
+async function queueCompatibilitySmoke(browser,url) {
+  console.log('Chromium: compact queue compatibility, large farms, live updates and fallback');
+  const printer = (kind, index) => ({printerId:`${kind}-${index}`,printerName:`${kind} printer ${index} <test>`,
+    reasons:kind === 'ready' ? [] : [{text:'Loaded material needs attention & review'}]});
+  const job = {id:'compact-job',fileName:'part.gcode',status:'queued',assignmentMode:'automatic',
+    queuedAt:'2026-12-04T13:00:00Z',waitingReason:'No ready compatible printer',
+    compatibility:{ready:Array.from({length:150},(_,i)=>printer('ready',i)),
+      blocked:Array.from({length:120},(_,i)=>printer('waiting',i)),
+      needsReview:[printer('review',0)],incompatible:Array.from({length:500},(_,i)=>printer('incompatible',i))}};
+  for (const fallback of [false,true]) {
+    const context=await browser.newContext({viewport:{width:1365,height:900}});
+    const page=await context.newPage();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await context.addInitScript(()=>{
+      window.EventSource=class extends EventTarget {
+        constructor(){super();window.__queueTestEvents=this;}
+        close(){}
+      };
+    });
+    const payload={printers:[],version:controllerVersion,queue:{jobs:[job],productionBatches:[],bedClearance:[]}};
+    for (const endpoint of ['fleet','queue']) await context.route(`**/api/${endpoint}`,route=>route.fulfill({
+      status:200,contentType:'application/json',body:JSON.stringify(endpoint==='fleet'?payload:payload.queue)
+    }));
+    if (fallback) await context.route('**/dashboard-preact.js',route=>route.abort());
+    try {
+      await page.goto(url+'/queue');
+      if (!fallback) await preactReady(page);
+      const card=page.locator('[data-queue-job="compact-job"]');
+      const details=card.locator('.queue-compatibility');
+      const summary=details.locator('summary');
+      const list=details.locator('.queue-compatibility-list');
+      await summary.waitFor();
+      assert.match(await summary.innerText(),/Eligible: 150 · Waiting: 120 · Needs review: 1/);
+      assert.equal(await card.getByText('incompatible printer',{exact:false}).count(),0);
+      assert.equal(await details.getAttribute('open'),null);
+      const update=async(next)=>{
+        await page.evaluate(payload=>window.__queueTestEvents.dispatchEvent(new MessageEvent('fleet',{
+          data:JSON.stringify(payload)
+        })),next);
+        await page.waitForTimeout(100);
+      };
+      for (const theme of ['dark','light']) {
+        await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        for (const width of [1365,900,760,620,390,320]) {
+          await page.setViewportSize({width,height:900});
+          const closedHeight=(await card.boundingBox()).height;
+          await summary.focus();await page.keyboard.press('Enter');
+          assert.equal(await details.evaluate(node=>node.open),true);
+          const bounds=await list.evaluate(node=>({height:node.clientHeight,scroll:node.scrollHeight,max:parseFloat(getComputedStyle(node).maxHeight)}));
+          assert.ok(bounds.height<=bounds.max+1 && bounds.scroll>bounds.height,'expanded printer list scrolls within its height limit');
+          assert.ok((await card.boundingBox()).height<=closedHeight+bounds.max+16,'expansion has bounded height');
+          await list.focus();await page.keyboard.press('End');
+          await list.evaluate(node=>{node.scrollTop=100;});
+          await update(payload);
+          assert.equal(await details.evaluate(node=>node.open),true,'live updates preserve expansion');
+          assert.equal(await list.evaluate(node=>node.scrollTop),100,'live updates preserve scroll');
+          assert.equal(await list.evaluate(node=>node===document.activeElement),true,'live updates preserve keyboard focus');
+          await summary.focus();await page.keyboard.press('Enter');
+          assert.equal(await details.evaluate(node=>node.open),false);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal page overflow');
+        }
+      }
+      await update({...payload,queue:{...payload.queue,jobs:[{...job,compatibility:{incompatible:job.compatibility.incompatible}}]}});
+      assert.equal(await card.locator('.queue-compatibility').count(),0,'all-incompatible farm has no printer list');
+      assert.match(await card.innerText(),/No ready compatible printer/);
+      await update({...payload,queue:{...payload.queue,jobs:[{...job,assignmentMode:'fixed'}]}});
+      assert.equal(await card.locator('.queue-compatibility').count(),0,'fixed jobs have no automatic compatibility list');
+      assert.deepEqual(errors,[]);
+    } finally {await context.close();}
+  }
+}
+
 async function queueClickSmoke(browser,url) {
   console.log('Chromium: Preact queue clearance uses a real delegated click and only one POST');
   const context=await browser.newContext({viewport:{width:1365,height:900}});
@@ -6639,6 +6712,7 @@ async function main() {
     await libraryAvailabilityBadgeSmoke(page,url);
     await routeSmoke(page,url);
     await queueClickSmoke(browser,url);
+    await queueCompatibilitySmoke(browser,url);
     await groupEditorSmoke(browser,url);
     if(!externalUrl) await bambuA1Smoke(browser,url);
     if(!externalUrl) await simulatorSseSmoke(browser,url);

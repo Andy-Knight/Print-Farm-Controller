@@ -360,6 +360,10 @@ Place **Production queue** between the Farm overview cards and **Printers**, in 
 - Give each SVG sector a title and show category name, kg, percentage and recorded historical cost in the legend. Keep the total recorded cost pinned to the bottom of the desktop card. Place the legend below the donut at small widths.
 - Use known catalogue colours for identification where available. Use distinct local palette colours for unidentified entries and material groups. Catalogue colours represent the current catalogue. A single category fills the ring, zero recorded material uses the empty state, and notes describe missing or unidentified history. Match both themes, keyboard focus and Preact/fallback behaviour.
 
+### Queue compatibility details
+
+Automatic queued job cards omit incompatible printers. Show non-empty **Eligible**, **Waiting** and **Needs review** counts in a compact native disclosure summary labelled **Printer details**, collapsed initially. Keep the job's waiting reason visible outside the disclosure. Expanded printer names and reasons use a focusable region capped at **12rem** with vertical scrolling and wrapping long names/reasons. Preserve expansion, scroll position and keyboard focus across live updates in Preact and the DOM fallback. Use existing queue surfaces/text colours in both themes and a visible keyboard focus outline. An all-incompatible farm shows the job's waiting reason without an empty disclosure.
+
 ## 11. Status, alerts, messages and feedback
 
 Diagnostics uses a compact status summary, frontend-renderer status, a Diagnostic bundle section and a searchable severity-filtered log. Retain the primary Download diagnostic bundle action and secondary Refresh action in both renderers. Show preparation and retry messages beside the bundle action, disable repeat clicks while the ZIP is being received, and re-enable the action after failure or timeout. There is no verbose toggle, expiry display or Debug filter; standard operation events are recorded automatically.

@@ -39,19 +39,22 @@ function QueueStatus({ item }) {
 function Compatibility({ rows = [] }) {
   if (!rows.length) return null;
   return (
-    <div class="queue-compatibility">
-      {rows.map((row) => (
-        <div key={row.key}>
-          <b>{row.label}:</b>{' '}
-          {row.items.map((entry, index) => (
-            <span key={entry.key}>
-              {index > 0 && <br />}
-              {entry.text}
-            </span>
-          ))}
-        </div>
-      ))}
-    </div>
+    <details class="queue-compatibility">
+      <summary>
+        {rows.map((row) => `${row.label}: ${row.items.length}`).join(' · ')}{' '}
+        <span class="queue-compatibility-hint">— Printer details</span>
+      </summary>
+      <div class="queue-compatibility-list" tabIndex="0" role="region" aria-label="Printer compatibility details">
+        {rows.map((row) => (
+          <div key={row.key}>
+            <b>{row.label}:</b>
+            {row.items.map((entry) => (
+              <div key={entry.key}>{entry.text}</div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 
