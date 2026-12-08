@@ -11,14 +11,14 @@ Repository policy: `AGENTS.md` defines agent startup behavior; `docs/DOCUMENTATI
 - Repository: `Andy-Knight/Print-Farm-Controller`
 - Project path: repository root (`/`)
 - Primary branch: `main` (current production baseline)
-- Current controller source version: **0.68.5**.
+- Current controller source version: **0.68.6**.
 - Runtime: **Node.js 24.22.3+** (Node 24 release line), ES modules; build-time **npm 12.2.0** and committed lockfile; no npm runtime dependency for deployed controller. Follow `docs/dependency-security.md` for updates.
 - GitHub is the authoritative code baseline.
 - `CHANGELOG.md` owns all per-version release history. `README.md` describes the current product; this file contains active project context, not a release diary. See `docs/DOCUMENTATION_POLICY.md`.
 
 ## Current work
 
-- **Release build validation.** Validate the native JavaScript builder on AMD64/ARM64 and complete the release PR for the current source version. The previous production image build was cancelled while installing npm dependencies in the emulated ARM64 builder. A Windows release draft must use the new version and exact validated source commit.
+- **U1 upload recovery acceptance.** Verify library-to-U1 uploads and cancellation on the deployed K3s controller after the current fix is released. The diagnostic bundle confirms an upload remained pending for over seven minutes, while cancellation was rejected by its own preparation lock. The original printer/transfer stall is not explained by the available logs; validate large files and printer disconnects against physical hardware.
 
 - **Kubernetes upgrade acceptance.** Verify an administrator-initiated upgrade and failed-rollout recovery on a disposable Kubernetes/K3s cluster. The Software updates page explains disabled upgrade setup and failed status reads. See [Kubernetes upgrades](docs/KUBERNETES_UPGRADES.md).
 
@@ -89,6 +89,7 @@ Manufacturer-specific discovery, capabilities, limits, status normalization, fil
 - Queue jobs support two assignment modes: **fixed printer** and **Next available compatible printer**.
 - Automatic scheduling is file-centric: the controller references a durable Print Library entry, evaluates compatibility/readiness, reserves one printer, uploads/verifies if required, performs a fresh live preflight, then starts.
 - Compatibility and readiness are distinct. A printer may be compatible but temporarily blocked by offline/busy/bed-clearance/reservation state.
+- Cancelling automatic upload/preflight marks the job terminal and aborts supported transfers without acquiring its own preparation lock. The existing lock stays held until preparation unwinds; terminal-state checks prevent late completions from issuing a print command. U1 checksum/transfer/response work shares a three-minute deadline and cleans up HTTP/file streams on failure or cancellation.
 - Queue cards omit incompatible printers and show counts for Eligible, Waiting and Needs review in a collapsed Printer details disclosure. Expanded names/reasons scroll within a bounded height; live updates preserve expansion and reading position in both renderers.
 - Automatic compatibility returns explicit per-printer reasons and distinguishes **Eligible**, **Waiting**, **Needs review**, and **Not compatible**.
 - Required nozzle size must not be guessed. If a printer cannot report an explicitly required nozzle, unattended scheduling requires review rather than assuming a match.

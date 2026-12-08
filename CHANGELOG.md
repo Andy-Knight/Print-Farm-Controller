@@ -4,6 +4,11 @@ This file contains the version-by-version release history for Print Farm Control
 
 Historical entries describe the behaviour of the controller at the time of that release and may be superseded by later versions. For current installation, configuration and supported-hardware guidance, see [README.md](README.md).
 
+## v0.68.6
+
+- Allow automatic queue jobs to be cancelled during upload or preflight while preparation holds the printer lock. Abort U1 transfers on cancellation, preserve serialization until cleanup finishes, and prevent late preparation results from starting a cancelled print.
+- Bound U1 file checksum/upload/response work with a three-minute deadline, including responses that keep sending data without completing. Close upload streams and connections on cancellation, timeout or interrupted responses so failures return the queue to Needs review.
+
 ## v0.68.5
 
 - Keep print queue cards compact by omitting incompatible printers and showing Eligible, Waiting and Needs review counts in a collapsed Printer details disclosure. Expanded names and reasons scroll within a bounded height, and live updates preserve the reading position in both renderers.
