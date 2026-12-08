@@ -934,7 +934,7 @@ test('automatic queue rejects a missing selected printer group', async () => {
   service.stop();
 });
 
-test('cancelling an automatic job during staged upload cannot race into print start', async () => {
+for (const abortableUpload of [false, true]) test(`cancelling an automatic job during staged upload with the printer lock held (${abortableUpload ? 'abortable' : 'legacy'} adapter) cannot start a print`, async () => {
   const fleetState = new FakeFleetState([{ id:'p1', name:'Printer', online:true, status:{ status:'idle', fileName:null, tools:[{ index:0, filament:{ material:'PLA' } }] } }]);
   const store = memoryStore();
   const staged = {
@@ -945,6 +945,8 @@ test('cancelling an automatic job during staged upload cannot race into print st
   const uploadGate = new Promise((resolve) => { releaseUpload = resolve; });
   let uploaded = false;
   let starts = 0;
+  let uploadSignal;
+  const coordinator = new PrinterOperationCoordinator();
   const service = new PrintQueueService({
     fleetState,
     chamberPreheat:{ isActive:() => false, stop:async () => {} },
@@ -953,25 +955,76 @@ test('cancelling an automatic job during staged upload cannot race into print st
       capabilities:{ fileUpload:true, localFiles:true, printLocalFile:true }, limits:{}, uploadExtensions:['.gcode'],
       getStatus:async () => fleetState.getPrinterState('p1').status,
       verifyFile:async () => ({ verified:uploaded, source:'test' }),
-      uploadFile:async () => { await uploadGate; uploaded = true; },
+      uploadFile:async (_filePath, { signal }) => {
+        uploadSignal = signal;
+        if (abortableUpload) {
+          await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once:true }));
+        } else await uploadGate;
+        uploaded = true;
+      },
       printLocalFile:async () => { starts++; }
     }),
     loadJobsFn: store.load,
     saveJobsFn: store.save,
     getQueueFileFn: async () => staged,
     pruneQueueFilesFn: async () => 0,
-    saveFileMaterialMetadataFn: async () => {}
+    saveFileMaterialMetadataFn: async () => {},
+    operationCoordinator:coordinator
   });
   await service.start();
   const job = await service.add({ assignmentMode:'automatic', stagedFileId:staged.id });
-  await waitFor(() => service.getJob(job.id).status === 'uploading');
+  await waitFor(() => Boolean(uploadSignal));
+  assert.equal(coordinator.isBusy('p1'), true);
   await service.cancel(job.id);
+  assert.equal(uploadSignal.aborted, true);
+  if (!abortableUpload) assert.equal(coordinator.isBusy('p1'), true, 'legacy transfers keep the printer locked until they finish');
   releaseUpload();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await waitFor(() => !coordinator.isBusy('p1'));
   assert.equal(service.getJob(job.id).status, 'cancelled');
   assert.equal(starts, 0);
   assert.equal(service.getJob(job.id).bedClearanceRequired, false);
   service.stop();
+});
+
+for (const preparationPhase of ['status refresh', 'cost capture']) test(`cancelling automatic preparation during ${preparationPhase} cannot issue a print command`, async () => {
+  const coordinator = new PrinterOperationCoordinator();
+  const fleetState = new FakeFleetState([{ id:'p1', online:true, status:{ status:'idle' } }]);
+  const store = memoryStore();
+  const staged = { id:'33333333-3333-4333-8333-333333333333', fileName:'part.gcode',
+    filePath:'/staged/part.gcode', size:10, requirements:{ requiredTools:[0], toolCount:1, logicalTools:[{ index:0 }] } };
+  let releaseCost;
+  let capturing = false;
+  let starts = 0;
+  const costGate = new Promise(resolve => { releaseCost = resolve; });
+  const service = new PrintQueueService({
+    fleetState, operationCoordinator:coordinator,
+    chamberPreheat:{ isActive:() => false, stop:async () => {} },
+    getPrinterFn:async () => ({ id:'p1', name:'Printer' }),
+    adapterResolver:() => ({
+      capabilities:{ fileUpload:true, localFiles:true, printLocalFile:true }, uploadExtensions:['.gcode'],
+      getStatus:async () => {
+        if (preparationPhase === 'status refresh') { capturing = true; await costGate; }
+        return fleetState.getPrinterState('p1').status;
+      },
+      verifyFile:async () => ({ verified:true }),
+      printLocalFile:async () => { starts++; }
+    }),
+    loadJobsFn:store.load, saveJobsFn:store.save, getQueueFileFn:async () => staged,
+    pruneQueueFilesFn:async () => 0,
+    buildMaterialCostSnapshotFn:async () => { capturing = true; await costGate; return {}; }
+  });
+  await service.start();
+  try {
+    const job = await service.add({ assignmentMode:'automatic', stagedFileId:staged.id });
+    await waitFor(() => capturing);
+    assert.equal(service.getJob(job.id).status, preparationPhase === 'status refresh' ? 'queued' : 'preflight');
+    await service.cancel(job.id);
+    releaseCost();
+    await waitFor(() => !coordinator.isBusy('p1'));
+    assert.equal(service.getJob(job.id).status, 'cancelled');
+    assert.equal(starts, 0);
+    assert.equal(service.getJob(job.id).bedClearanceRequired, false);
+  } finally { releaseCost(); service.stop(); }
 });
 
 test('clearing history does not own or prune persistent Print Library files', async () => {

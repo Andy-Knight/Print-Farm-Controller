@@ -855,6 +855,47 @@ test('Moonraker upload streams multipart G-code with checksum verification field
   }
 });
 
+for (const failure of ['deadline', 'cancel', 'interrupted response']) test(`Moonraker upload releases a failed transfer: ${failure}`, { timeout:5000 }, async () => {
+  let transferStarted;
+  const started = new Promise(resolve => { transferStarted = resolve; });
+  let connectionClosed;
+  const closed = new Promise(resolve => { connectionClosed = resolve; });
+  const { server, port } = await listen((req, res) => {
+    req.resume();
+    req.once('end', () => {
+      res.writeHead(200, { 'content-type':'application/json' });
+      res.write('{"result":');
+      transferStarted();
+      if (failure === 'interrupted response') {
+        res.socket.destroy();
+      } else {
+        // Continuous traffic keeps an idle socket timeout from firing.
+        const timer = setInterval(() => res.write(' '), 10);
+        res.once('close', () => clearInterval(timer));
+      }
+    });
+    res.once('close', connectionClosed);
+  });
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'u1-upload-failure-'));
+  const filePath = path.join(dir, 'transfer.gcode');
+  await fs.writeFile(filePath, 'G28\n');
+  const controller = new AbortController();
+  try {
+    const uploading = uploadMoonrakerFile({ host:'127.0.0.1', httpPort:port }, filePath,
+      { signal:controller.signal, timeoutMs:failure === 'deadline' ? 500 : 3000 });
+    const rejected = assert.rejects(uploading, failure === 'deadline' ? /upload timed out/
+      : failure === 'cancel' ? /operator cancelled/ : /interrupted|closed|aborted|socket hang up/i);
+    await started;
+    if (failure === 'cancel') controller.abort(new Error('operator cancelled'));
+    await rejected;
+    await closed;
+  } finally {
+    server.closeAllConnections();
+    await close(server);
+    await fs.rm(dir, { recursive:true, force:true });
+  }
+});
+
 test('Snapmaker U1 discovery recognises four tools plus Snapmaker-specific printer objects', async () => {
   assert.equal(isSnapmakerU1ObjectList(['extruder','extruder1','extruder2','extruder3','print_task_config']), true);
   assert.equal(isSnapmakerU1ObjectList(['extruder','extruder1','extruder2','extruder3']), false);

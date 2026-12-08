@@ -576,9 +576,9 @@ export async function verifyMoonrakerFile(printer, fileName) {
   }
 }
 
-async function sha256File(filePath) {
+async function sha256File(filePath, signal) {
   const hash = crypto.createHash('sha256');
-  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
   return hash.digest('hex');
 }
 
@@ -586,7 +586,23 @@ function multipartField(boundary, name, value) {
   return Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, 'utf8');
 }
 
-export async function uploadMoonrakerFile(printer, filePath, { fileName = null } = {}) {
+export async function uploadMoonrakerFile(printer, filePath, { fileName = null, signal, timeoutMs = UPLOAD_TIMEOUT_MS } = {}) {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new MoonrakerApiError('Moonraker file upload timed out')), timeoutMs);
+  timer.unref?.();
+  const uploadSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
+  try {
+    return await uploadMoonrakerFileWithSignal(printer, filePath, { fileName, signal:uploadSignal });
+  } catch (error) {
+    if (uploadSignal.aborted) throw uploadSignal.reason;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function uploadMoonrakerFileWithSignal(printer, filePath, { fileName, signal }) {
+  signal.throwIfAborted();
   const stats = await fs.stat(filePath);
   if (!stats.isFile()) throw new MoonrakerApiError('Upload source is not a file');
   const remoteName = normalizeFileName(fileName || path.basename(filePath));
@@ -594,7 +610,8 @@ export async function uploadMoonrakerFile(printer, filePath, { fileName = null }
     throw new MoonrakerApiError('Snapmaker U1 / Moonraker upload currently supports G-code files (.gcode, .gco, .g)');
   }
 
-  const checksum = await sha256File(filePath);
+  const checksum = await sha256File(filePath, signal);
+  signal.throwIfAborted();
   const boundary = `----PrintFleet${crypto.randomBytes(12).toString('hex')}`;
   const fields = Buffer.concat([
     multipartField(boundary, 'root', 'gcodes'),
@@ -609,7 +626,18 @@ export async function uploadMoonrakerFile(printer, filePath, { fileName = null }
   const base = new URL(moonrakerBaseUrl(printer));
 
   return await new Promise((resolve, reject) => {
+    let source;
+    let settled = false;
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      source?.destroy();
+      request.destroy();
+      if (error) reject(error);
+      else resolve(result);
+    };
     const request = http.request({
+      signal,
       hostname: base.hostname,
       port: Number(base.port || 80),
       path: '/server/files/upload',
@@ -621,11 +649,15 @@ export async function uploadMoonrakerFile(printer, filePath, { fileName = null }
     }, (response) => {
       const chunks = [];
       let bytes=0;
-      response.once('error',reject);
+      response.once('error', (error) => finish(error));
+      response.once('aborted', () => finish(new MoonrakerApiError('Moonraker upload response was interrupted')));
+      response.once('close', () => {
+        if (!response.complete) finish(new MoonrakerApiError('Moonraker upload response closed before completion'));
+      });
       response.on('data', (chunk) => {
         if (bytes+chunk.length>8*1024*1024) {
           const error=new MoonrakerApiError('Moonraker upload response exceeds size limit');
-          reject(error);response.destroy();request.destroy();return;
+          finish(error);response.destroy();return;
         }
         bytes+=chunk.length;chunks.push(chunk);
       });
@@ -634,18 +666,22 @@ export async function uploadMoonrakerFile(printer, filePath, { fileName = null }
         let data = null;
         try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
         if ((response.statusCode || 500) < 200 || (response.statusCode || 500) >= 300) {
-          reject(new MoonrakerApiError(`Moonraker upload returned HTTP ${response.statusCode}: ${data?.error?.message || data?.message || 'upload failed'}`, { status: response.statusCode }));
+          finish(new MoonrakerApiError(`Moonraker upload returned HTTP ${response.statusCode}: ${data?.error?.message || data?.message || 'upload failed'}`, { status: response.statusCode }));
           return;
         }
-        try { resolve(unwrapMoonrakerPayload(data)); } catch (error) { reject(error); }
+        try { finish(null, unwrapMoonrakerPayload(data)); } catch (error) { finish(error); }
       });
     });
-    request.setTimeout(UPLOAD_TIMEOUT_MS, () => request.destroy(new MoonrakerApiError('Moonraker file upload timed out')));
-    request.once('error', reject);
+    request.setTimeout(UPLOAD_TIMEOUT_MS, () => finish(new MoonrakerApiError('Moonraker file upload timed out')));
+    request.once('error', (error) => finish(error));
+    request.once('close', () => {
+      source?.destroy();
+      if (!settled) finish(new MoonrakerApiError('Moonraker upload connection closed before completion'));
+    });
     request.write(fields);
     request.write(fileHeader);
-    const source = createReadStream(filePath);
-    source.once('error', (error) => request.destroy(error));
+    source = createReadStream(filePath, { signal });
+    source.once('error', (error) => finish(error));
     source.once('end', () => request.end(suffix));
     source.pipe(request, { end: false });
   });

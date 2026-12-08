@@ -312,6 +312,7 @@ export class PrintQueueService {
     this.pendingReconcile = false;
     this.dispatchPaused = false;
     this.startingPrinters = new Set();
+    this.preparationControllers = new Map();
     // FlashForge can hold CANCEL and the old filename indefinitely. Remember
     // operator acknowledgement for that exact terminal report until the printer
     // leaves the cancelled state.
@@ -977,6 +978,12 @@ export class PrintQueueService {
     if (!job) throw new Error('Queued print not found');
     if (TERMINAL_STATES.has(job.status)) return publicJob(job);
 
+    // Preparation has not issued a print command. Mark it cancelled without
+    // trying to acquire the same printer lock held by its upload/preflight.
+    if (job.assignmentMode === 'automatic' && ['uploading', 'preflight'].includes(job.status)) {
+      return this.cancelUnlocked(id, { ...options, cancelPrinter:false });
+    }
+
     const printerOperationInFlight = Boolean(
       job.printerId
       && (this.startingPrinters.has(job.printerId) || ACTIVE_QUEUE_STATES.has(job.status))
@@ -1321,12 +1328,16 @@ export class PrintQueueService {
 
   async ensureStagedFileAvailable(job, printer, adapter, state) {
     if (!job.stagedFile?.id) return { uploaded:false, verified:true, source:'printer-existing' };
+    const signal = this.preparationControllers.get(job.id)?.signal;
+    signal?.throwIfAborted();
     const staged = await this.getQueueFile(job.stagedFile.id);
     let verification = null;
     try { verification = await adapter.verifyFile(job.fileName); } catch {}
+    signal?.throwIfAborted();
     if (verification?.verified) return { uploaded:false, verified:true, source:verification.source || 'printer-existing' };
 
     await adapter.uploadFile(staged.filePath, {
+      signal,
       fileName:job.fileName,
       firmwareVersion:state?.status?.firmwareVersion,
       levelingBeforePrint:job.options?.levelingBeforePrint !== false,
@@ -1335,6 +1346,7 @@ export class PrintQueueService {
       requirements:job.requirements || staged.requirements || null,
       toolCount:Number(job.requirements?.toolCount || staged.requirements?.toolCount || job.requirements?.requiredTools?.length || 1)
     });
+    signal?.throwIfAborted();
     verification = await adapter.verifyFile(job.fileName);
     if (!verification?.verified) throw new Error(verification?.warning || 'Upload completed, but the staged queue file could not be verified on the printer');
     const materialMetadata = job.requirements?.materialMetadata || staged.requirements?.materialMetadata || null;
@@ -1408,8 +1420,11 @@ export class PrintQueueService {
     if (!this.printerAllowed(candidate.printerId)) return;
     if (this.startingPrinters.has(candidate.printerId)) return;
     this.startingPrinters.add(candidate.printerId);
+    const preparationController = new AbortController();
+    this.preparationControllers.set(job.id, preparationController);
     try {
       const printer = await this.getPrinter(candidate.printerId);
+      if (TERMINAL_STATES.has(job.status)) return;
       if (!printer) {
         this.resetAutomaticAssignment(job, 'Selected printer is no longer configured');
         await this.persistAndNotify();
@@ -1423,6 +1438,7 @@ export class PrintQueueService {
         return;
       }
       const freshStatus = await adapter.getStatus();
+      if (TERMINAL_STATES.has(job.status)) return;
       const freshEvaluation = evaluateQueueCompatibility({
         job,
         printer,
@@ -1510,6 +1526,7 @@ export class PrintQueueService {
         return;
       }
       await this.captureMaterialCost(job);
+      if (TERMINAL_STATES.has(job.status)) return;
       job.status = 'starting';
       job.startRequestedAt = nowIso();
       job.maxProgress = 0;
@@ -1536,6 +1553,7 @@ export class PrintQueueService {
       }
       await this.persistAndNotify();
     } finally {
+      this.preparationControllers.delete(job.id);
       this.startingPrinters.delete(candidate.printerId);
       this.scheduleReconcile();
     }
@@ -1649,6 +1667,9 @@ export class PrintQueueService {
     job.updatedAt = job.finishedAt;
     job.bedClearanceRequired = requireBedClearance === true;
     job.bedClearedAt = requireBedClearance ? null : (job.bedClearedAt || null);
+    if (status === 'cancelled') {
+      this.preparationControllers.get(job.id)?.abort(new Error('Queued print preparation cancelled'));
+    }
     this.trimHistory();
   }
 
