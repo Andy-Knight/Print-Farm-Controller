@@ -85,6 +85,8 @@ Show the installed version, available version and last successful check in the a
 
 Show **Upgrade container** for administrators when a newer container image is available. Disable it until the optional Kubernetes/K3s updater is enabled and its status can be read. Explain missing setup or a status-read failure beside the action and offer **Container upgrade setup** instructions. Confirm the exact image before requesting the upgrade. Keep the rollout status and previous image in the Software updates panel.
 
+Show a rejected upgrade attempt in a separate `ui-inline-message` error alert below the controls, including the server's blocking reasons and printer names. Give it `role="alert"` and programmatic focus, and scroll it into view. Keep the rejection visible through background rollout/status refreshes, including status-read failures; clear it on the next confirmed attempt. Use the same alert in both renderers and preserve wrapping and theme contrast at mobile widths.
+
 #### Resource limits
 
 - Use labelled fieldsets for Uploads, Storage, Sessions and streams, Backup processing and Timeouts. Use 42px number inputs with count, MiB/GiB or seconds labels. Show active and default values and explain disabled host-managed fields. Put fixed caps in a neutral expandable read-only section.
