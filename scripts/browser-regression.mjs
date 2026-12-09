@@ -6489,19 +6489,24 @@ async function nativeAuthenticationSmoke(browser){
     const targetImage = 'ghcr.io/andy-knight/print-farm-controller:0.69.0';
     let upgradeJob = null;
     let upgradeMode = 'disabled';
-    await page.route(upgradeRoute, route => {
+    let rejectUpgrade = true;
+    const blockedMessage = 'Upgrade when the farm is idle. U1-1: active print.';
+    const upgradeHandler = route => {
       if (upgradeMode === 'unavailable') return route.fulfill({status:503,json:{error:'Upgrade ConfigMap unavailable'}});
       if (route.request().method() === 'POST') {
         assert.deepEqual(route.request().postDataJSON(), {image:targetImage});
+        if (rejectUpgrade) return route.fulfill({status:409,json:{error:blockedMessage}});
         upgradeJob = {id:'upgrade-fixture',phase:'requested',image:targetImage};
       }
       return route.fulfill({json:{enabled:upgradeMode === 'enabled',job:upgradeJob}});
-    });
-    await page.route(updateStatusRoute, route => route.fulfill({json:{
+    };
+    await page.route(upgradeRoute, upgradeHandler);
+    const containerUpdateHandler = route => route.fulfill({json:{
       installedVersion:controllerVersion,status:'checked',updateAvailable:true,
       latest:{version:'0.69.0',image:targetImage,
         packageUrl:'https://github.com/Andy-Knight/Print-Farm-Controller/pkgs/container/print-farm-controller'}
-    }}));
+    }});
+    await page.route(updateStatusRoute, containerUpdateHandler);
     await page.locator('#controllerUpdateCheck').click();
     const upgradeButton = page.locator('#controllerUpgradeStart');
     await upgradeButton.waitFor({state:'visible'});
@@ -6519,12 +6524,52 @@ async function nativeAuthenticationSmoke(browser){
     await page.locator('#controllerUpdateCheck').click();
     await page.waitForFunction(()=>!document.getElementById('controllerUpgradeStart').disabled);
     assert.equal(await upgradeSetup.isVisible(),false);
+    const assertBlockedUpgrade = async (view, renderer) => {
+      view.once('dialog', dialog => dialog.accept());
+      await view.locator('#controllerUpgradeStart').click();
+      const alert = view.locator('#controllerUpgradeError');
+      await alert.getByText(`Controller upgrade was not started. ${blockedMessage}`,{exact:true}).waitFor();
+      assert.equal(await alert.getAttribute('role'),'alert');
+      assert.equal(await alert.evaluate(node=>node===document.activeElement),true,'focus moves to the rejection');
+      upgradeJob = {id:`previous-${renderer}`,phase:'failed',message:'Earlier rollout failed'};
+      await view.locator('#controllerUpgradeStatus').getByText('Earlier rollout failed',{exact:true}).waitFor();
+      assert.equal(await alert.isVisible(),true,'polling does not erase the rejected attempt');
+      const viewport = view.viewportSize();
+      const originalTheme = await view.evaluate(()=>document.documentElement.dataset.theme);
+      for (const theme of ['dark','light']) {
+        await view.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        for (const width of [1365,900,760,620,390,320]) {
+          await view.setViewportSize({width,height:900});
+          await alert.scrollIntoViewIfNeeded();
+          assert.ok(await view.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${renderer} upgrade alert fits ${width}px`);
+          if(authVisualDir&&[1365,390].includes(width)) await view.screenshot({
+            path:path.join(authVisualDir,`upgrade-blocked-${renderer}-${theme}-${width}.png`),fullPage:true,animations:'disabled'
+          });
+        }
+      }
+      await view.setViewportSize(viewport);
+      await view.evaluate(theme=>document.documentElement.dataset.theme=theme,originalTheme);
+    };
+    await assertBlockedUpgrade(page,'preact');
+    const upgradeFallback = await context.newPage();
+    try {
+      await upgradeFallback.route('**/dashboard-preact.js', route=>route.abort());
+      await upgradeFallback.route(upgradeRoute,upgradeHandler);
+      await upgradeFallback.route(updateStatusRoute,containerUpdateHandler);
+      await upgradeFallback.goto(url+'/users');
+      await upgradeFallback.locator('#authTabUpdates').click();
+      await upgradeFallback.locator('#controllerUpdateCheck').click();
+      await upgradeFallback.waitForFunction(()=>!document.getElementById('controllerUpgradeStart').disabled);
+      await assertBlockedUpgrade(upgradeFallback,'fallback');
+    } finally {await upgradeFallback.close();}
+    rejectUpgrade = false;
     page.once('dialog', async dialog => {
       assert.ok(dialog.message().includes(targetImage));
       await dialog.accept();
     });
     await upgradeButton.click();
     await upgradeNotice.getByText(/Upgrade requested/).waitFor();
+    assert.equal(await page.locator('#controllerUpgradeError').isVisible(),false,'retry clears the previous rejection');
     assert.equal(await upgradeButton.isDisabled(), true);
     upgradeJob = {...upgradeJob,phase:'succeeded',previousImage:'ghcr.io/andy-knight/print-farm-controller:0.68.0'};
     await upgradeNotice.getByText(/replacement controller container is healthy/).waitFor();

@@ -4,6 +4,10 @@ This file contains the version-by-version release history for Print Farm Control
 
 Historical entries describe the behaviour of the controller at the time of that release and may be superseded by later versions. For current installation, configuration and supported-hardware guidance, see [README.md](README.md).
 
+## v0.68.7
+
+- Show rejected controller upgrades in a prominent Software updates error alert, including active-printer reasons. Bring the alert into view, keep it visible through status polling, and clear it when an administrator retries.
+
 ## v0.68.6
 
 - Allow automatic queue jobs to be cancelled during upload or preflight while preparation holds the printer lock. Abort U1 transfers on cancellation, preserve serialization until cleanup finishes, and prevent late preparation results from starting a cancelled print.

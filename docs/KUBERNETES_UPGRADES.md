@@ -50,6 +50,8 @@ In the controller's namespace, inspect the controller Deployment's environment a
 
 Sign in as an administrator and open **Users & settings → Software updates**. Choose **Check for updates**, then **Upgrade container**, and confirm the published image shown. Finish active jobs, uploads and backups before starting. The controller pauses queue dispatch and blocks new work while the request is pending. Avoid starting jobs directly on a printer during this interval.
 
+If an attempt is blocked, the page shows **Controller upgrade was not started** in an error alert beneath the controls, followed by the reason, including active printer names where relevant. The alert stays visible while status refreshes. Wait for the listed work to finish and retry the upgrade; the next confirmed attempt clears the previous alert.
+
 The updater resolves the selected version to a GHCR digest and changes only the controller container's image. It records the previous image and checks the Deployment reaches one available replica using the new image. Reopen **Software updates** after reconnecting to see the result. Rollout status survives a controller restart in the ConfigMap.
 
 If the replacement does not become ready within ten minutes, the updater records a failure. If the UI is unavailable, inspect the Deployment and the `data.upgrade` field on ConfigMap `print-farm-controller-upgrade`. The recorded previous image is available for manual recovery. Review data compatibility and backups before rolling back. If the optional updater has lost access to the ConfigMap, restore that access before continuing production.

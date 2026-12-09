@@ -8,6 +8,7 @@ export function initControllerUpdates(api) {
   const image = get('controllerUpdateImage');
   const upgradeButton = get('controllerUpgradeStart');
   const upgradeStatus = get('controllerUpgradeStatus');
+  const upgradeError = get('controllerUpgradeError');
   const upgradeSetup = get('controllerUpgradeSetup');
   const administrator = document.body.dataset.authRole === 'administrator';
   let candidate;
@@ -29,8 +30,11 @@ export function initControllerUpdates(api) {
       deploying:'Replacing the controller container. Waiting for it to become healthy.',
       succeeded:'The replacement controller container is healthy.'
     };
-    upgradeStatus.textContent = requestError || (upgradeJob?.phase === 'failed'
-      ? upgradeJob.message : messages[upgradeJob?.phase] || '');
+    const errorText = requestError ? `Controller upgrade was not started. ${requestError}` : '';
+    if (upgradeError.textContent !== errorText) upgradeError.textContent = errorText;
+    upgradeError.hidden = !requestError;
+    upgradeStatus.textContent = upgradeJob?.phase === 'failed'
+      ? upgradeJob.message : messages[upgradeJob?.phase] || '';
     if (administrator && candidate && !upgradeEnabled) {
       const availabilityMessages = {
         checking:'Checking whether container upgrades are enabled…',
@@ -53,7 +57,6 @@ export function initControllerUpdates(api) {
       if (refresh !== upgradeRefresh) return;
       upgradeEnabled = enabled;
       upgradeAvailability = enabled ? 'enabled' : 'disabled';
-      if (job?.id !== upgradeJob?.id || job?.phase !== upgradeJob?.phase) requestError = '';
       upgradeJob = job;
       renderUpgrade();
     } catch {
@@ -121,8 +124,10 @@ export function initControllerUpdates(api) {
       upgradeJob = job;
       renderUpgrade();
     } catch (error) {
-      requestError = error.message;
+      requestError = error.message || 'The request failed. Try again when the farm is idle.';
       renderUpgrade();
+      upgradeError.focus({preventScroll:true});
+      upgradeError.scrollIntoView({block:'nearest'});
     } finally {
       submitting = false;
       renderUpgrade();

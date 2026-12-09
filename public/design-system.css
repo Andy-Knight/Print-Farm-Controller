@@ -115,6 +115,7 @@
 .ui-inline-message[data-tone="warning"] { border-color:color-mix(in srgb,var(--ds-warning) 38%,var(--ds-border));color:var(--ds-warning); }
 .ui-inline-message[data-tone="error"] { border-color:color-mix(in srgb,var(--ds-danger) 38%,var(--ds-border));color:var(--ds-danger); }
 .ui-inline-message[data-tone="info"] { border-color:color-mix(in srgb,var(--ds-info) 38%,var(--ds-border));color:var(--ds-info); }
+.ui-inline-message[hidden] { display:none; }
 .ui-form-field { display:grid;gap:6px;min-width:0;margin:0; }
 .ui-form-label { color:var(--ds-text-muted);font-size:var(--ds-font-sm);font-weight:var(--ds-weight-semibold); }
 .ui-form-field select,.ui-form-field input {
