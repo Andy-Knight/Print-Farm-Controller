@@ -16,7 +16,7 @@ RUN if [ "$TARGETARCH" = arm64 ] && [ "$(uname -m)" != aarch64 ]; then target=li
 
 # Build architecture-independent JavaScript with native Node/esbuild, rather
 # than running npm under QEMU for each target architecture.
-FROM --platform=$BUILDPLATFORM node:24.22.3-bookworm-slim AS builder
+FROM --platform=$BUILDPLATFORM node:24.23.0-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -40,7 +40,7 @@ RUN --mount=type=secret,id=pfc_google_client_id,required=false \
     PFC_BUNDLE_BUILD_NONCE="$PFC_BUNDLE_BUILD_NONCE" \
     npm run build:bundle
 
-FROM node:24.22.3-bookworm-slim
+FROM node:24.23.0-bookworm-slim
 
 WORKDIR /app
 
